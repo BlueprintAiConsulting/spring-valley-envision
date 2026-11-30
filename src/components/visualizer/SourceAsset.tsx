@@ -111,31 +111,32 @@ const SourceAsset: React.FC<SourceAssetProps> = ({
                 </div>
               </div>
 
-              {/* Dedicated Mobile Action Buttons — large 44px tap targets, keeps thumbnail bright and clear */}
-              <div className="grid grid-cols-3 gap-2 mt-3 sm:hidden">
+              {/* Dedicated Touch & Tablet Action Bar — always visible on iPad & phones (no hover required) */}
+              <div className="grid grid-cols-3 gap-2 mt-3">
                 <button
+                  type="button"
                   onClick={() => (camRef as React.RefObject<HTMLInputElement>).current?.click()}
-                  className="min-h-[44px] flex items-center justify-center gap-1 py-2 px-1.5 rounded-lg bg-[#1E3A8A] text-[#60A5FA] border border-[#3B82F6]/40 text-[10px] font-bold uppercase tracking-wider active:scale-[0.98] shadow-md touch-manipulation"
+                  className="min-h-[44px] flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg bg-[#1E3A8A] hover:bg-[#1D4ED8] text-[#60A5FA] hover:text-white border border-[#3B82F6]/40 text-[10px] font-bold uppercase tracking-wider active:scale-[0.97] shadow-md touch-manipulation cursor-pointer"
                 >
-                  <Camera className="w-3.5 h-3.5 shrink-0" /> Retake
+                  <Camera className="w-3.5 h-3.5 shrink-0" /> Camera
                 </button>
                 <button
+                  type="button"
                   onClick={onReplaceClick}
-                  className="min-h-[44px] flex items-center justify-center gap-1 py-2 px-1.5 rounded-lg bg-[#111827] text-[#94A3B8] border border-[#1E293B] text-[10px] font-bold uppercase tracking-wider active:scale-[0.98] touch-manipulation"
+                  className="min-h-[44px] flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg bg-[#111827] hover:bg-[#1E293B] text-[#E2E8F0] border border-[#334155] text-[10px] font-bold uppercase tracking-wider active:scale-[0.97] touch-manipulation cursor-pointer"
                 >
-                  <Upload className="w-3.5 h-3.5 shrink-0" /> Gallery
+                  <Upload className="w-3.5 h-3.5 shrink-0" /> Photos
                 </button>
                 {onOpenStreetView && (
                   <button
+                    type="button"
                     onClick={onOpenStreetView}
-                    className="min-h-[44px] flex items-center justify-center gap-1 py-2 px-1.5 rounded-lg bg-[#0F172A] text-[#18A9D9] border border-[#18A9D9]/40 text-[10px] font-bold uppercase tracking-wider active:scale-[0.98] touch-manipulation"
+                    className="min-h-[44px] flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg bg-[#0F172A] hover:bg-[#162334] text-[#18A9D9] border border-[#18A9D9]/40 text-[10px] font-bold uppercase tracking-wider active:scale-[0.97] touch-manipulation cursor-pointer"
                   >
                     <MapPin className="w-3.5 h-3.5 shrink-0" /> Street View
                   </button>
                 )}
               </div>
-
-              <p className="text-[10px] text-[#94A3B8] mt-2 text-center font-medium hidden sm:block">Hover to replace · click camera to shoot live · or pull from Street View</p>
             </div>
           ) : (
             <div className="flex flex-col items-center justify-center">

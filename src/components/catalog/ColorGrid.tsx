@@ -86,11 +86,15 @@ const ColorGrid: React.FC<ColorGridProps> = ({
           return (
             <button
               key={color.id}
-              onClick={() => onSelect(color)}
+              type="button"
+              onClick={() => {
+                onSelect(color);
+                onMouseEnter?.(color);
+              }}
               onMouseEnter={() => onMouseEnter?.(color)}
               onMouseLeave={onMouseLeave}
-              title={`${color.name} — ${color.hue}`}
-              className="group flex flex-col items-center gap-1.5 focus:outline-none"
+              title={`${color.name} - ${color.hue}`}
+              className="group flex flex-col items-center gap-1.5 focus:outline-none active:scale-95 transition-transform touch-manipulation cursor-pointer"
             >
               {/* Swatch */}
               <div

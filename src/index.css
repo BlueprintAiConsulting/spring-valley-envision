@@ -76,19 +76,36 @@ select option {
   overflow: hidden;
 }
 
-/* ────── Mobile optimizations ────── */
-@media (max-width: 640px) {
-  /* Prevent iOS double-tap zoom on buttons */
-  button, a, [role="button"] {
-    touch-action: manipulation;
-  }
+/* ────── iPadOS & Mobile Touch Optimizations ────── */
+button, a, [role="button"], select, summary {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
 
-  /* Remove tap highlight on mobile */
+@media (pointer: coarse) {
   * {
     -webkit-tap-highlight-color: transparent;
   }
 
-  /* Tighter spacing on mobile */
+  /* Prevent iPadOS / iOS Safari auto-zoom when focusing text inputs */
+  input[type="text"],
+  input[type="email"],
+  input[type="tel"],
+  input[type="search"],
+  input[type="number"],
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
+
+.ipad-scroll-pane {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+}
+
+@media (max-width: 640px) {
+  /* Tighter spacing on phones */
   main {
     padding-left: 12px !important;
     padding-right: 12px !important;

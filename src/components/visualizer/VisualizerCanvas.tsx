@@ -143,7 +143,7 @@ const VisualizerCanvas: React.FC<VisualizerCanvasProps> = ({
     window.addEventListener('mouseup', onUp);
   }, [updateSlider]);
 
-  // Touch-based slider drag (mobile) — passive-safe & rAF throttled via updateSlider
+  // Touch-based slider drag (mobile & iPad) — passive-safe & rAF throttled via updateSlider
   const handleSliderTouchStart = useCallback((e: React.TouchEvent<HTMLDivElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
     updateSlider(e.touches[0].clientX, rect);
@@ -153,6 +153,39 @@ const VisualizerCanvas: React.FC<VisualizerCanvasProps> = ({
     const rect = e.currentTarget.getBoundingClientRect();
     updateSlider(e.touches[0].clientX, rect);
   }, [updateSlider]);
+
+  // Native iPad 2-finger pinch-to-zoom + 1-finger touch pan on workspace preview
+  const pinchRef = useRef<{ initialDist: number; initialZoom: number } | null>(null);
+
+  const handleCanvasTouchStart = useCallback((e: React.TouchEvent<HTMLCanvasElement>) => {
+    if (e.touches.length === 2) {
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      pinchRef.current = { initialDist: Math.hypot(dx, dy), initialZoom: zoom };
+    } else if (e.touches.length === 1 && (isPanMode || zoom > 1)) {
+      onStartPan(e.touches[0].clientX, e.touches[0].clientY);
+    }
+  }, [zoom, isPanMode, onStartPan]);
+
+  const handleCanvasTouchMove = useCallback((e: React.TouchEvent<HTMLCanvasElement>) => {
+    if (e.touches.length === 2 && pinchRef.current) {
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      const dist = Math.hypot(dx, dy);
+      if (pinchRef.current.initialDist > 10) {
+        const nextZoom = Math.max(1, Math.min(5, pinchRef.current.initialZoom * (dist / pinchRef.current.initialDist)));
+        setZoom(nextZoom);
+        if (nextZoom <= 1.02) setPan({ x: 0, y: 0 });
+      }
+    } else if (e.touches.length === 1) {
+      onMovePan(e.touches[0].clientX, e.touches[0].clientY);
+    }
+  }, [setZoom, setPan, onMovePan]);
+
+  const handleCanvasTouchEnd = useCallback(() => {
+    pinchRef.current = null;
+    onEndPan();
+  }, [onEndPan]);
 
   return (
     <div className="flex-1 relative bg-transparent flex items-center justify-center overflow-hidden">
@@ -173,19 +206,39 @@ const VisualizerCanvas: React.FC<VisualizerCanvasProps> = ({
             >
               <img src={selectedImage!} alt="Before" className="absolute inset-0 w-full h-full object-contain pointer-events-none" draggable={false} />
               <img src={currentResult} alt="After" className="absolute inset-0 w-full h-full object-contain pointer-events-none" style={{ clipPath: `inset(0 ${100 - sliderPos}% 0 0)` }} draggable={false} />
-              <div className="absolute top-0 bottom-0 w-[2px] bg-white/90 shadow-[0_0_12px_rgba(255,255,255,0.7)] z-10 pointer-events-none" style={{ left: `${sliderPos}%` }} />
+              <div className="absolute top-0 bottom-0 w-[2.5px] bg-white/95 shadow-[0_0_14px_rgba(255,255,255,0.8)] z-10 pointer-events-none" style={{ left: `${sliderPos}%` }} />
               <div className="absolute top-1/2 z-20 pointer-events-none" style={{ left: `${sliderPos}%`, transform: "translate(-50%, -50%)" }}>
-                <div className="w-10 h-10 rounded-full bg-white shadow-[0_4px_24px_rgba(0,0,0,0.5)] flex items-center justify-center ring-2 ring-black/10">
-                  <ArrowLeftRight className="w-4 h-4 text-[#0F172A]" />
+                <div className="w-12 h-12 rounded-full bg-white shadow-[0_4px_24px_rgba(0,0,0,0.6)] flex items-center justify-center ring-4 ring-[#3B82F6]/35">
+                  <ArrowLeftRight className="w-5 h-5 text-[#0F172A]" />
                 </div>
               </div>
-              <div className="absolute top-4 left-4 bg-[#0F172A]/85 backdrop-blur-md text-[#94A3B8] text-[9px] font-bold uppercase tracking-[0.2em] px-3 py-1.5 rounded-sm shadow-lg border border-[#334155] pointer-events-none z-10">BEFORE</div>
-              <div className="absolute top-4 right-4 bg-[#0EA5E9]/85 backdrop-blur-md text-white text-[9px] font-bold uppercase tracking-[0.2em] px-3 py-1.5 rounded-sm shadow-lg border border-white/20 pointer-events-none z-10">AFTER</div>
-              {sliderPos === 100 && (
-                <div className="absolute bottom-3 sm:bottom-4 left-1/2 -translate-x-1/2 bg-[#0F172A]/80 backdrop-blur-md text-[#94A3B8] text-[8px] sm:text-[9px] font-medium px-3 sm:px-4 py-1.5 sm:py-2 rounded-full border border-[#334155] pointer-events-none z-10 whitespace-nowrap">
-                  ← Drag to compare&nbsp;|&nbsp; Before ↔ After
-                </div>
-              )}
+              <div className="absolute top-3 left-3 bg-[#0F172A]/85 backdrop-blur-md text-[#94A3B8] text-[9px] font-bold uppercase tracking-[0.2em] px-3 py-1.5 rounded-md shadow-lg border border-[#334155] pointer-events-none z-10">BEFORE</div>
+              <div className="absolute top-3 right-3 bg-[#0EA5E9]/85 backdrop-blur-md text-white text-[9px] font-bold uppercase tracking-[0.2em] px-3 py-1.5 rounded-md shadow-lg border border-white/20 pointer-events-none z-10">AFTER</div>
+              {/* iPad 1-Tap Quick Compare Presets */}
+              <div
+                className="absolute bottom-3 left-1/2 -translate-x-1/2 flex items-center gap-1 bg-[#0F172A]/90 backdrop-blur-md p-1 rounded-full border border-[#334155] shadow-xl z-20"
+                onMouseDown={(e) => e.stopPropagation()}
+                onTouchStart={(e) => e.stopPropagation()}
+              >
+                {[
+                  { label: 'Before', pos: 0 },
+                  { label: '50/50 Split', pos: 50 },
+                  { label: 'After', pos: 100 },
+                ].map((opt) => (
+                  <button
+                    key={opt.label}
+                    type="button"
+                    onClick={() => setSliderPos(opt.pos)}
+                    className={`min-h-[34px] px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-all touch-manipulation cursor-pointer ${
+                      Math.abs(sliderPos - opt.pos) <= 4
+                        ? 'bg-[#3B82F6] text-white shadow'
+                        : 'text-[#94A3B8] hover:text-white'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
             </div>
             <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }} className="w-full shrink-0">
               <button onClick={onQuoteClick} className="w-full py-3.5 rounded-xl font-[800] text-white text-sm uppercase tracking-widest flex items-center justify-center gap-2.5 bg-[#3B82F6] hover:bg-[#2563EB] active:scale-[0.98] shadow-[0_0_20px_rgba(59,130,246,0.6)] animate-pulse-glow border border-[#60A5FA]/30 transition-all">
@@ -196,14 +249,14 @@ const VisualizerCanvas: React.FC<VisualizerCanvasProps> = ({
         ) : (isProcessing || isQuickGenerating) ? (
           <RenderingOverlay />
         ) : selectedImage ? (
-          <motion.div key="preview" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="w-full h-full p-4 flex flex-col relative">
-            <div className="absolute top-3 right-4 hidden sm:flex items-center gap-1.5 bg-[#0F172A]/90 backdrop-blur-md border border-[#334155] rounded-full px-3 py-1.5 shadow-xl z-20">
-              <button onClick={() => setZoom(Math.max(1, zoom - 0.25))} className="p-1.5 rounded-full transition-colors text-[#94A3B8] hover:text-white hover:bg-[#1E293B]"><ZoomOut className="w-4 h-4" /></button>
+          <motion.div key="preview" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="w-full h-full p-3 sm:p-4 flex flex-col relative">
+            <div className="absolute top-3 right-4 flex items-center gap-1 bg-[#0F172A]/90 backdrop-blur-md border border-[#334155] rounded-full px-2.5 py-1 shadow-xl z-20">
+              <button type="button" onClick={() => setZoom(Math.max(1, zoom - 0.25))} className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-full transition-colors text-[#94A3B8] hover:text-white hover:bg-[#1E293B] active:scale-95 touch-manipulation" aria-label="Zoom out"><ZoomOut className="w-4 h-4" /></button>
               <span className="text-[10px] font-bold text-[#E2E8F0] tracking-wider w-10 text-center select-none">{Math.round(zoom * 100)}%</span>
-              <button onClick={() => setZoom(Math.min(5, zoom + 0.25))} className="p-1.5 rounded-full transition-colors text-[#94A3B8] hover:text-white hover:bg-[#1E293B]"><ZoomIn className="w-4 h-4" /></button>
-              <div className="h-4 w-[1px] bg-[#334155] mx-1" />
-              <button onClick={() => setIsPanMode(!isPanMode)} className={`p-1.5 rounded-full transition-colors ${isPanMode ? 'bg-[#3B82F6] text-white' : 'text-[#94A3B8] hover:text-white hover:bg-[#1E293B]'}`}><Hand className="w-4 h-4" /></button>
-              <button onClick={() => { setZoom(1); setPan({x:0, y:0}); }} className="p-1.5 rounded-full transition-colors text-[#94A3B8] hover:text-white hover:bg-[#1E293B]"><Maximize className="w-4 h-4" /></button>
+              <button type="button" onClick={() => setZoom(Math.min(5, zoom + 0.25))} className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-full transition-colors text-[#94A3B8] hover:text-white hover:bg-[#1E293B] active:scale-95 touch-manipulation" aria-label="Zoom in"><ZoomIn className="w-4 h-4" /></button>
+              <div className="h-4 w-[1px] bg-[#334155] mx-0.5" />
+              <button type="button" onClick={() => setIsPanMode(!isPanMode)} className={`min-w-[38px] min-h-[38px] flex items-center justify-center rounded-full transition-colors active:scale-95 touch-manipulation ${isPanMode ? 'bg-[#3B82F6] text-white' : 'text-[#94A3B8] hover:text-white hover:bg-[#1E293B]'}`} aria-label="Toggle pan"><Hand className="w-4 h-4" /></button>
+              <button type="button" onClick={() => { setZoom(1); setPan({x:0, y:0}); }} className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-full transition-colors text-[#94A3B8] hover:text-white hover:bg-[#1E293B] active:scale-95 touch-manipulation" aria-label="Reset zoom"><Maximize className="w-4 h-4" /></button>
             </div>
             <div className="w-full h-full relative rounded-lg overflow-hidden border border-[#334155] shadow-xl bg-[#0A0E17]/60 backdrop-blur-sm flex items-center justify-center mt-4">
               <div 
@@ -257,6 +310,10 @@ const VisualizerCanvas: React.FC<VisualizerCanvasProps> = ({
                   onMouseDown={(e) => onStartPan(e.clientX, e.clientY)}
                   onMouseMove={(e) => onMovePan(e.clientX, e.clientY)}
                   onMouseUp={onEndPan}
+                  onTouchStart={handleCanvasTouchStart}
+                  onTouchMove={handleCanvasTouchMove}
+                  onTouchEnd={handleCanvasTouchEnd}
+                  onTouchCancel={handleCanvasTouchEnd}
                 />
               </div>
             </div>

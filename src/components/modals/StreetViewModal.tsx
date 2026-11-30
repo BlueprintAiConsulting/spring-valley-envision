@@ -14,11 +14,11 @@ interface StreetViewModalProps {
 }
 
 const PRESET_ADDRESSES = [
-  { label: 'Dover, PA (17315)', address: '35 N Main St, Dover, PA 17315' },
-  { label: 'West Chester, PA', address: '120 E Market St, West Chester, PA 19382' },
-  { label: 'Pottstown, PA', address: '300 High St, Pottstown, PA 19464' },
-  { label: 'Phoenixville, PA', address: '100 N Main St, Phoenixville, PA 19460' },
-  { label: 'Downingtown, PA', address: '100 E Lancaster Ave, Downingtown, PA 19335' },
+  { label: 'Collegeville (19426)', address: '1116 Springwood Ln, Collegeville, PA 19426' },
+  { label: 'Royersford (19468)', address: '112 Springwood Ln, Royersford, PA 19468' },
+  { label: 'Pottstown (19464)', address: '840 Sunnybrook Rd, Pottstown, PA 19464' },
+  { label: 'Phoenixville (19460)', address: '100 N Main St, Phoenixville, PA 19460' },
+  { label: 'West Chester (19382)', address: '120 E Market St, West Chester, PA 19382' },
 ];
 
 interface SuggestionItem {
@@ -468,7 +468,7 @@ export const StreetViewModal: React.FC<StreetViewModalProps> = ({
             animate={{ scale: 1, opacity: 1 }}
             exit={{ scale: 0.96, opacity: 0 }}
             onClick={(e) => e.stopPropagation()}
-            className="bg-[#0B131E] border border-[#223448] rounded-2xl shadow-[0_20px_60px_rgba(0,0,0,0.8)] max-w-3xl w-full overflow-hidden flex flex-col max-h-[92vh]"
+            className="bg-[#0B131E] border border-[#223448] rounded-2xl shadow-[0_20px_60px_rgba(0,0,0,0.8)] max-w-3xl w-full overflow-hidden flex flex-col max-h-[92dvh]"
           >
             {/* Modal Header */}
             <div className="p-4 sm:p-5 border-b border-[#1E293B] bg-[#0E1620] flex justify-between items-center shrink-0">
@@ -569,7 +569,11 @@ export const StreetViewModal: React.FC<StreetViewModalProps> = ({
                             e.preventDefault();
                             handleSelectSuggestion(item);
                           }}
-                          className={`px-3.5 py-2.5 flex items-start gap-2.5 cursor-pointer transition-colors ${
+                          onTouchEnd={(e) => {
+                            e.preventDefault();
+                            handleSelectSuggestion(item);
+                          }}
+                          className={`px-3.5 py-3 min-h-[44px] flex items-start gap-2.5 cursor-pointer transition-colors touch-manipulation ${
                             idx === selectedIndex 
                               ? 'bg-[#18A9D9]/20 text-white' 
                               : 'hover:bg-[#131F2E] text-[#94A3B8] hover:text-white'
@@ -650,10 +654,11 @@ export const StreetViewModal: React.FC<StreetViewModalProps> = ({
               <div
                 ref={panoContainerRef}
                 className="w-full h-full absolute inset-0 select-none"
-                style={{ visibility: isLoadingSdk ? 'hidden' : 'visible' }}
+                style={{ visibility: isLoadingSdk ? 'hidden' : 'visible', touchAction: 'none' }}
                 onClick={(e) => e.stopPropagation()}
                 onMouseDown={(e) => e.stopPropagation()}
                 onMouseUp={(e) => e.stopPropagation()}
+                onTouchStart={(e) => e.stopPropagation()}
               />
 
               {/* Camera Shutter Flash Animation */}
@@ -748,40 +753,40 @@ export const StreetViewModal: React.FC<StreetViewModalProps> = ({
                 <button
                   type="button"
                   onClick={() => adjustHeading(-15)}
-                  className="px-2.5 py-1.5 rounded-lg bg-[#162334] hover:bg-[#1E2F45] text-white flex items-center gap-1 text-[11px] font-medium transition-colors border border-[#223448] min-h-[38px]"
-                  title="Rotate Left 15°"
+                  className="px-3 py-1.5 rounded-lg bg-[#162334] hover:bg-[#1E2F45] active:scale-95 text-white flex items-center gap-1 text-[11px] font-medium transition-all border border-[#223448] min-h-[44px] touch-manipulation cursor-pointer"
+                  title="Rotate Left 15 deg"
                 >
                   <RotateCcw className="w-3.5 h-3.5 text-[#18A9D9]" /> -15°
                 </button>
                 <button
                   type="button"
                   onClick={() => adjustHeading(15)}
-                  className="px-2.5 py-1.5 rounded-lg bg-[#162334] hover:bg-[#1E2F45] text-white flex items-center gap-1 text-[11px] font-medium transition-colors border border-[#223448] min-h-[38px]"
-                  title="Rotate Right 15°"
+                  className="px-3 py-1.5 rounded-lg bg-[#162334] hover:bg-[#1E2F45] active:scale-95 text-white flex items-center gap-1 text-[11px] font-medium transition-all border border-[#223448] min-h-[44px] touch-manipulation cursor-pointer"
+                  title="Rotate Right 15 deg"
                 >
                   <RotateCw className="w-3.5 h-3.5 text-[#18A9D9]" /> +15°
                 </button>
                 <button
                   type="button"
                   onClick={() => adjustHeading(180)}
-                  className="px-2.5 py-1.5 rounded-lg bg-[#162334] hover:bg-[#1E2F45] text-white flex items-center gap-1.5 text-[11px] font-medium transition-colors border border-[#223448] min-h-[38px]"
-                  title="Turn Around 180°"
+                  className="px-3 py-1.5 rounded-lg bg-[#162334] hover:bg-[#1E2F45] active:scale-95 text-white flex items-center gap-1.5 text-[11px] font-medium transition-all border border-[#223448] min-h-[44px] touch-manipulation cursor-pointer"
+                  title="Turn Around 180 deg"
                 >
                   <Repeat className="w-3.5 h-3.5 text-[#38BDF8]" /> 180° Flip
                 </button>
                 <button
                   type="button"
                   onClick={() => adjustPitch(5)}
-                  className="px-2 py-1.5 rounded-lg bg-[#162334] hover:bg-[#1E2F45] text-white flex items-center gap-1 text-[11px] font-medium transition-colors border border-[#223448] min-h-[38px]"
-                  title="Tilt Up 5°"
+                  className="px-2.5 py-1.5 rounded-lg bg-[#162334] hover:bg-[#1E2F45] active:scale-95 text-white flex items-center gap-1 text-[11px] font-medium transition-all border border-[#223448] min-h-[44px] touch-manipulation cursor-pointer"
+                  title="Tilt Up 5 deg"
                 >
                   <ChevronUp className="w-3.5 h-3.5" /> Up
                 </button>
                 <button
                   type="button"
                   onClick={() => adjustPitch(-5)}
-                  className="px-2 py-1.5 rounded-lg bg-[#162334] hover:bg-[#1E2F45] text-white flex items-center gap-1 text-[11px] font-medium transition-colors border border-[#223448] min-h-[38px]"
-                  title="Tilt Down 5°"
+                  className="px-2.5 py-1.5 rounded-lg bg-[#162334] hover:bg-[#1E2F45] active:scale-95 text-white flex items-center gap-1 text-[11px] font-medium transition-all border border-[#223448] min-h-[44px] touch-manipulation cursor-pointer"
+                  title="Tilt Down 5 deg"
                 >
                   <ChevronDown className="w-3.5 h-3.5" /> Down
                 </button>
@@ -793,8 +798,8 @@ export const StreetViewModal: React.FC<StreetViewModalProps> = ({
                       panoramaRef.current.setPov({ ...pov, pitch: 0 });
                     }
                   }}
-                  className="px-2 py-1.5 rounded-lg bg-[#162334] hover:bg-[#1E2F45] text-white flex items-center gap-1 text-[11px] font-medium transition-colors border border-[#223448] min-h-[38px]"
-                  title="Reset Level (0° Pitch)"
+                  className="px-2.5 py-1.5 rounded-lg bg-[#162334] hover:bg-[#1E2F45] active:scale-95 text-white flex items-center gap-1 text-[11px] font-medium transition-all border border-[#223448] min-h-[44px] touch-manipulation cursor-pointer"
+                  title="Reset Level (0 deg Pitch)"
                 >
                   <Compass className="w-3.5 h-3.5 text-[#34D399]" /> Level
                 </button>
@@ -802,18 +807,18 @@ export const StreetViewModal: React.FC<StreetViewModalProps> = ({
                   <button
                     type="button"
                     onClick={() => adjustZoom(1)}
-                    className="p-1.5 rounded-lg bg-[#162334] hover:bg-[#1E2F45] text-white transition-colors border border-[#223448] min-h-[38px] min-w-[38px] flex items-center justify-center"
+                    className="p-2 rounded-lg bg-[#162334] hover:bg-[#1E2F45] active:scale-95 text-white transition-all border border-[#223448] min-h-[44px] min-w-[44px] flex items-center justify-center touch-manipulation cursor-pointer"
                     title="Zoom In"
                   >
-                    <ZoomIn className="w-3.5 h-3.5 text-[#18A9D9]" />
+                    <ZoomIn className="w-4 h-4 text-[#18A9D9]" />
                   </button>
                   <button
                     type="button"
                     onClick={() => adjustZoom(-1)}
-                    className="p-1.5 rounded-lg bg-[#162334] hover:bg-[#1E2F45] text-white transition-colors border border-[#223448] min-h-[38px] min-w-[38px] flex items-center justify-center"
+                    className="p-2 rounded-lg bg-[#162334] hover:bg-[#1E2F45] active:scale-95 text-white transition-all border border-[#223448] min-h-[44px] min-w-[44px] flex items-center justify-center touch-manipulation cursor-pointer"
                     title="Zoom Out"
                   >
-                    <ZoomOut className="w-3.5 h-3.5" />
+                    <ZoomOut className="w-4 h-4 text-[#18A9D9]" />
                   </button>
                 </div>
               </div>

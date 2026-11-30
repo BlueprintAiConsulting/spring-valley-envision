@@ -94,7 +94,7 @@ const AISectionSeparator: React.FC<AISectionSeparatorProps> = ({
                   <span className="text-[10px] font-bold uppercase tracking-wider flex-1 truncate">{section.name}</span>
                 )}
                 <button onClick={(e) => { e.stopPropagation(); onRemoveSection(section.id); }}
-                  className="p-1 px-1.5 rounded-md hover:bg-white/10 opacity-0 group-hover:opacity-100 transition-opacity">
+                  className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-md hover:bg-white/10 opacity-80 lg:opacity-0 lg:group-hover:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity touch-manipulation">
                   <Trash2 className="w-3.5 h-3.5 text-[#64748B] hover:text-red-400" />
                 </button>
               </button>

@@ -105,6 +105,21 @@ const App: React.FC = () => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const canvasContainerRef = useRef<HTMLDivElement>(null);
+  const swatchTouchTimerRef = useRef<number | null>(null);
+
+  const flashTouchSwatchPreview = (hex: string, name: string, img: string | null) => {
+    setSwatchPreviewHex(hex);
+    setSwatchPreviewName(name);
+    setSwatchPreviewImage(img);
+    if (swatchTouchTimerRef.current) {
+      window.clearTimeout(swatchTouchTimerRef.current);
+    }
+    swatchTouchTimerRef.current = window.setTimeout(() => {
+      setSwatchPreviewHex(null);
+      setSwatchPreviewName(null);
+      setSwatchPreviewImage(null);
+    }, 1800);
+  };
 
   // --- HOOKS ---
   const zoomPan = useZoomPan();
@@ -264,6 +279,7 @@ const App: React.FC = () => {
 
         setRenderPhase('done');
         setQuickResult(currentImage);
+        setSliderPos(50);
       } catch (err: unknown) {
         logError('quick generate', err);
         ai.setError(friendlyError(err));
@@ -296,7 +312,10 @@ const App: React.FC = () => {
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Advanced visualization failed.');
-        if (data.resultImage) setResultImage(data.resultImage);
+        if (data.resultImage) {
+          setResultImage(data.resultImage);
+          setSliderPos(50);
+        }
       } catch (e) {
         logError('advanced generate', e);
         ai.setError(friendlyError(e));
@@ -381,9 +400,9 @@ const App: React.FC = () => {
         onViewChange={setMainView}
       />
 
-      <main className={`max-w-[1600px] mx-auto px-4 sm:px-6 py-4 sm:py-6 ${selectedImage ? 'pb-28 lg:pb-6' : ''}`}>
-        <div className="flex flex-col-reverse lg:grid lg:grid-cols-12 gap-4 sm:gap-6">
-          <div className="lg:col-span-4 space-y-3 lg:space-y-6">
+      <main className={`max-w-[1600px] mx-auto px-3 sm:px-5 lg:px-6 py-3 sm:py-5 ${selectedImage ? 'pb-28 md:pb-6' : ''}`}>
+        <div className="flex flex-col-reverse md:grid md:grid-cols-12 gap-4 lg:gap-6 items-start">
+          <div className="md:col-span-5 lg:col-span-4 space-y-3 lg:space-y-5 w-full ipad-scroll-pane">
             {/* Mode Toggles — only shown when Advanced Mode is enabled */}
             {ADVANCED_ENABLED && (
             <div className="flex bg-[#111827] rounded-xl p-1.5 border border-[#1E293B] shadow-lg">
@@ -455,7 +474,7 @@ const App: React.FC = () => {
                         setQuickRoofZones={setQuickRoofZones}
                         expandedRoofZoneId={expandedRoofZoneId}
                         setExpandedRoofZoneId={setExpandedRoofZoneId}
-                        onColorMouseEnter={(c) => { setSwatchPreviewHex(c.hex); setSwatchPreviewName(c.name); setSwatchPreviewImage(c.swatchImage || null); }}
+                        onColorMouseEnter={(c) => flashTouchSwatchPreview(c.hex, c.name, c.swatchImage || null)}
                         onColorMouseLeave={() => { setSwatchPreviewHex(null); setSwatchPreviewName(null); setSwatchPreviewImage(null); }}
                       />
                     </div>
@@ -491,9 +510,7 @@ const App: React.FC = () => {
                         setExpandedZoneId={setExpandedZoneId}
                         onColorMouseEnter={(c) => { 
                           const texture = quickZones.find(z => z.id === 'qz-main')?.selectedLine.textureImage;
-                          setSwatchPreviewHex(c.hex); 
-                          setSwatchPreviewName(c.name); 
-                          setSwatchPreviewImage(texture || null); 
+                          flashTouchSwatchPreview(c.hex, c.name, texture || null);
                         }}
                         onColorMouseLeave={() => { setSwatchPreviewHex(null); setSwatchPreviewName(null); setSwatchPreviewImage(null); }}
                       />
@@ -586,18 +603,18 @@ const App: React.FC = () => {
 
           <div 
             ref={canvasContainerRef}
-            className={`lg:col-span-8 lg:sticky lg:top-4 self-start ${!selectedImage ? 'hidden lg:block' : 'block'}`}
+            className={`md:col-span-7 lg:col-span-8 md:sticky md:top-4 self-start w-full ${!selectedImage ? 'hidden md:block' : 'block'}`}
           >
             <div 
-              className="bg-[#0A0E17]/80 backdrop-blur-xl rounded-xl border border-[#1E293B] p-1 flex flex-col shadow-2xl overflow-hidden h-[52vh] sm:h-[60vh] lg:h-[min(calc(100vh-100px),900px)] min-h-[280px]"
+              className="bg-[#0A0E17]/80 backdrop-blur-xl rounded-xl border border-[#1E293B] p-1 flex flex-col shadow-2xl overflow-hidden h-[50dvh] sm:h-[58dvh] md:h-[min(calc(100dvh-92px),900px)] min-h-[300px]"
             >
-              <div className="bg-[#0F172A]/90 border-b border-[#1E293B] px-4 py-3 flex items-center justify-between">
+              <div className="bg-[#0F172A]/90 border-b border-[#1E293B] px-4 py-2.5 flex items-center justify-between">
                 <div className="flex items-center gap-4">
                   <div className="flex items-center gap-2"><div className="w-2 h-2 rounded-full bg-[#10B981] animate-pulse" /><span className="text-[10px] font-bold text-[#94A3B8] uppercase tracking-widest">Engine Active</span></div>
                 </div>
-                <div className="flex items-center gap-2">
-                  <button onClick={undo} disabled={!canUndo} className={`p-1.5 rounded ${!canUndo ? 'text-[#334155]' : 'text-[#94A3B8] hover:bg-[#1E293B]'}`}><Undo className="w-3.5 h-3.5" /></button>
-                  <button onClick={redo} disabled={!canRedo} className={`p-1.5 rounded ${!canRedo ? 'text-[#334155]' : 'text-[#94A3B8] hover:bg-[#1E293B]'}`}><Redo className="w-3.5 h-3.5" /></button>
+                <div className="flex items-center gap-1.5">
+                  <button onClick={undo} disabled={!canUndo} className={`min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg ${!canUndo ? 'text-[#334155]' : 'text-[#94A3B8] hover:bg-[#1E293B] active:scale-95'}`} aria-label="Undo"><Undo className="w-4 h-4" /></button>
+                  <button onClick={redo} disabled={!canRedo} className={`min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg ${!canRedo ? 'text-[#334155]' : 'text-[#94A3B8] hover:bg-[#1E293B] active:scale-95'}`} aria-label="Redo"><Redo className="w-4 h-4" /></button>
                 </div>
               </div>
 
@@ -636,10 +653,10 @@ const App: React.FC = () => {
         </div>
       </main>
 
-      {/* Mobile Sticky Floating Action Bar — visible when image is loaded */}
+      {/* Phone Sticky Floating Action Bar — visible below 768px when image is loaded */}
       {selectedImage && (
         <div 
-          className="lg:hidden fixed bottom-0 inset-x-0 bg-[#0B131E]/95 backdrop-blur-xl border-t border-[#1E293B] px-4 py-3 z-30 shadow-[0_-8px_30px_rgba(0,0,0,0.8)] flex items-center gap-2"
+          className="md:hidden fixed bottom-0 inset-x-0 bg-[#0B131E]/95 backdrop-blur-xl border-t border-[#1E293B] px-4 py-3 z-30 shadow-[0_-8px_30px_rgba(0,0,0,0.8)] flex items-center gap-2"
           style={{ paddingBottom: 'max(12px, env(safe-area-inset-bottom))' }}
         >
           {(quickResult || resultImage) && (
