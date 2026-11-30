@@ -653,15 +653,17 @@ app.post('/quote-request', standardLimiter, async (req, res) => {
             source: 'Envision Roof Visualizer',
             bestTime: contactTime ? String(contactTime).trim() : '',
             message: structuredNotes,
+            designSpec: spec,
+            visualizationImage: attachment ? visualizationImage : null,
           }),
         }).then(async (r) => {
-          const data = await r.json().catch(() => ({})) as { ok?: boolean; id?: string; error?: string };
+          const data = await r.json().catch(() => ({})) as { ok?: boolean; id?: string; visualizationImageUrl?: string | null; error?: string };
           if (!r.ok || !data?.ok) {
             throw new Error(data?.error || `CRM submitLead returned HTTP ${r.status}`);
           }
-          return data.id || null;
+          return { id: data.id || null, visualizationImageUrl: data.visualizationImageUrl || null };
         }),
-        15_000,
+        25_000,
         'crm-submitLead'
       )
     : Promise.resolve(null);
@@ -671,13 +673,15 @@ app.post('/quote-request', standardLimiter, async (req, res) => {
 
   let crmSaved = false;
   let leadId: string | null = null;
+  let visualizationImageUrl: string | null = null;
   let contractorEmailSent = false;
   let customerEmailSent = false;
 
   const crmResult = await Promise.allSettled([crmTask]);
   if (crmResult[0].status === 'fulfilled' && crmResult[0].value) {
     crmSaved = true;
-    leadId = crmResult[0].value;
+    leadId = crmResult[0].value.id;
+    visualizationImageUrl = crmResult[0].value.visualizationImageUrl;
   } else if (crmResult[0].status === 'rejected') {
     console.error('[quote-request] CRM submitLead error:', crmResult[0].reason?.message || crmResult[0].reason);
   }
@@ -831,6 +835,7 @@ app.post('/quote-request', standardLimiter, async (req, res) => {
     success: true,
     crmSaved,
     leadId,
+    visualizationImageUrl,
     contractorEmailSent,
     customerEmailSent,
   });

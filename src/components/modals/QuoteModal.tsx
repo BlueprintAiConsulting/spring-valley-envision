@@ -95,6 +95,7 @@ const QuoteModal: React.FC<QuoteModalProps> = ({ isOpen, onClose, leadCaptureEna
     setApiError(null);
     try {
       const preparedImage = await prepareVisualizationPayload(visualizationImage);
+      const designSpec = buildDesignSpec();
       const res = await fetch(`${API_BASE}/api/quote-request`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -106,14 +107,27 @@ const QuoteModal: React.FC<QuoteModalProps> = ({ isOpen, onClose, leadCaptureEna
           address: form.address.trim(),
           zipCode: form.zipCode.trim(),
           tenant: 'spring_valley_roofing',
-          designSpec: buildDesignSpec(),
+          designSpec,
           visualizationImage: preparedImage,
         }),
       });
 
-      const data = await res.json().catch(() => ({} as { success?: boolean; error?: string }));
+      const data = await res.json().catch(() => ({} as { success?: boolean; leadId?: string | null; visualizationImageUrl?: string | null; error?: string }));
       if (!res.ok || !data?.success) {
         throw new Error(data?.error || 'Could not send quote request. Please try again or call (610) 948-5207.');
+      }
+
+      if (window.parent && window.parent !== window) {
+        const productSummary = designSpec.primaryLine && designSpec.primaryColor
+          ? `CertainTeed ${designSpec.primaryLine} — ${designSpec.primaryColor}`
+          : 'CertainTeed Roof Visualization';
+        window.parent.postMessage({
+          type: 'ENVISION_QUOTE_SUBMITTED',
+          leadId: data.leadId || null,
+          customerName: form.name.trim(),
+          productSummary,
+          visualizationImageUrl: data.visualizationImageUrl || null,
+        }, '*');
       }
 
       setIsSuccess(true);
