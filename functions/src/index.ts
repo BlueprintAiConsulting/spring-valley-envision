@@ -7,12 +7,16 @@
  */
 
 import { onRequest } from 'firebase-functions/v2/https';
+import { defineSecret } from 'firebase-functions/params';
 import express from 'express';
 import cors from 'cors';
 import rateLimit from 'express-rate-limit';
 import { GoogleGenAI } from '@google/genai';
-import { Resend } from 'resend';
+import nodemailer from 'nodemailer';
 import Stripe from 'stripe';
+
+const GMAIL_USER = defineSecret('GMAIL_USER');
+const GMAIL_APP_PASSWORD = defineSecret('GMAIL_APP_PASSWORD');
 
 // Image and text inference run via Vertex AI Application Default Credentials (getAI below).
 // Resend and Stripe read process.env directly and degrade gracefully when unset.
@@ -527,29 +531,309 @@ interface DesignSpec {
   sections?: { name: string; line: string; color: string; hex: string }[];
 }
 
-app.post('/quote-request', standardLimiter, async (req, res) => {
-  const { name, email, phone, address, zipCode, contactTime, projectTimeline, referralSource, notes, designSpec } = req.body;
+const escapeHtml = (v: unknown): string =>
+  String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] || c));
 
-  if (!name || !email || !phone || !address || !zipCode) {
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const CRM_SUBMIT_LEAD_URL = 'https://us-central1-blueprint-operations.cloudfunctions.net/submitLead';
+
+interface ParsedAttachment {
+  filename: string;
+  content: Buffer;
+  contentType: string;
+  cid: string;
+}
+
+function parseVisualizationAttachment(dataUrl: unknown): ParsedAttachment | null {
+  if (typeof dataUrl !== 'string' || !dataUrl) return null;
+  const match = dataUrl.match(/^data:(image\/(png|jpeg|jpg|webp));base64,([A-Za-z0-9+/=\s]+)$/i);
+  if (!match) return null;
+  const mime = match[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : match[1].toLowerCase();
+  const ext = mime.split('/')[1] === 'jpeg' ? 'jpg' : mime.split('/')[1];
+  const rawBase64 = match[3].replace(/\s+/g, '');
+  if (!rawBase64 || rawBase64.length < 100) return null;
+  const content = Buffer.from(rawBase64, 'base64');
+  if (content.length === 0 || content.length > 10 * 1024 * 1024) return null;
+  return {
+    filename: `Spring-Valley-Roof-Visualization.${ext}`,
+    content,
+    contentType: mime,
+    cid: 'roof-visualization',
+  };
+}
+
+app.post('/quote-request', standardLimiter, async (req, res) => {
+  const {
+    name, email, phone, address, zipCode,
+    contactTime, projectTimeline, referralSource, notes,
+    designSpec, visualizationImage, tenant,
+  } = (req.body || {}) as {
+    name?: string; email?: string; phone?: string; address?: string; zipCode?: string;
+    contactTime?: string; projectTimeline?: string; referralSource?: string; notes?: string;
+    designSpec?: DesignSpec; visualizationImage?: string | null; tenant?: string;
+  };
+
+  const cleanName = String(name || '').trim();
+  const cleanEmail = String(email || '').trim();
+  const cleanPhone = String(phone || '').trim();
+  const cleanAddress = String(address || '').trim();
+  const cleanZip = String(zipCode || '').trim();
+
+  if (!cleanName || !cleanEmail || !cleanPhone || !cleanAddress || !cleanZip) {
     return res.status(422).json({ error: 'Please fill in all required fields.' });
   }
-
-  console.log(`[quote-request] New lead: ${name} <${email}> ${phone} — ${address} ${zipCode}`);
-  res.json({ success: true });
-
-  // Fire emails in background
-  const RESEND_KEY = process.env.RESEND_API_KEY;
-  if (RESEND_KEY) {
-    const resend = new Resend(RESEND_KEY);
-    const FROM = process.env.RESEND_FROM || 'BlueprintEnvision <onboarding@resend.dev>';
-    const TO = process.env.LEAD_EMAIL || 'drewhufnagle@gmail.com';
-
-    resend.emails.send({
-      from: FROM, to: [TO],
-      subject: `🏠 New Quote Request — ${name}`,
-      html: `<p>New lead from BlueprintEnvision: ${name} (${email}, ${phone}) at ${address} ${zipCode}</p>`,
-    }).catch((err: any) => console.error('[quote-request] Email error:', err?.message));
+  if (!EMAIL_RE.test(cleanEmail)) {
+    return res.status(422).json({ error: 'Please enter a valid email address.' });
   }
+  if (cleanPhone.replace(/\D/g, '').length < 10) {
+    return res.status(422).json({ error: 'Please enter a valid 10-digit phone number.' });
+  }
+
+  const origin = String(req.headers.origin || '');
+  const isSpringValley = tenant === 'spring_valley_roofing' || origin.includes('sv-envision');
+
+  const spec: DesignSpec = designSpec && typeof designSpec === 'object' ? designSpec : { mode: 'Quick' };
+  const primaryLine = spec.primaryLine || spec.sections?.[0]?.line || '';
+  const primaryColor = spec.primaryColor || spec.sections?.[0]?.color || '';
+  const primaryHex = spec.primaryHex || spec.sections?.[0]?.hex || '#3B82F6';
+  const productSummary = primaryLine && primaryColor
+    ? `CertainTeed ${primaryLine} — ${primaryColor}`
+    : primaryColor
+      ? `CertainTeed ${primaryColor}`
+      : 'CertainTeed Roof Visualization';
+
+  const zoneSummary = (spec.sections || [])
+    .map(s => `${s.name}: ${s.line} - ${s.color}`)
+    .join(' | ');
+
+  const noteLines: string[] = [
+    `Selected Design: ${productSummary}`,
+    ...(zoneSummary ? [`Zones: ${zoneSummary}`] : []),
+    ...(projectTimeline ? [`Timeline: ${String(projectTimeline).trim()}`] : []),
+    ...(referralSource ? [`Found via: ${String(referralSource).trim()}`] : []),
+    ...(notes && String(notes).trim() ? [`Customer Notes: ${String(notes).trim()}`] : []),
+  ];
+  const structuredNotes = noteLines.join('\n');
+
+  const attachment = parseVisualizationAttachment(visualizationImage);
+  const attachments = attachment ? [attachment] : [];
+
+  const timestamp = new Date().toLocaleString('en-US', {
+    timeZone: 'America/New_York',
+    dateStyle: 'full',
+    timeStyle: 'short',
+  });
+
+  const designRowsHtml = (spec.sections && spec.sections.length > 0)
+    ? spec.sections.map(s => `
+        <tr>
+          <td style="padding:6px 0;color:#64748B;width:140px">${escapeHtml(s.name)}</td>
+          <td><span style="display:inline-block;width:12px;height:12px;border-radius:50%;background:${escapeHtml(s.hex)};vertical-align:middle;margin-right:6px;border:1px solid #cbd5e1"></span>
+          <strong>${escapeHtml(s.line)}</strong> — ${escapeHtml(s.color)}</td>
+        </tr>`).join('')
+    : `<tr>
+        <td style="padding:6px 0;color:#64748B;width:140px">Roof Shingle</td>
+        <td><span style="display:inline-block;width:12px;height:12px;border-radius:50%;background:${escapeHtml(primaryHex)};vertical-align:middle;margin-right:6px;border:1px solid #cbd5e1"></span>
+        <strong>${escapeHtml(productSummary)}</strong></td>
+      </tr>`;
+
+  const crmTask = isSpringValley
+    ? withTimeout(
+        fetch(CRM_SUBMIT_LEAD_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: cleanName,
+            phone: cleanPhone,
+            email: cleanEmail,
+            address: cleanAddress,
+            zipCode: cleanZip,
+            service: 'Roof replacement',
+            productInterest: productSummary,
+            source: 'Envision Roof Visualizer',
+            bestTime: contactTime ? String(contactTime).trim() : '',
+            message: structuredNotes,
+          }),
+        }).then(async (r) => {
+          const data = await r.json().catch(() => ({})) as { ok?: boolean; id?: string; error?: string };
+          if (!r.ok || !data?.ok) {
+            throw new Error(data?.error || `CRM submitLead returned HTTP ${r.status}`);
+          }
+          return data.id || null;
+        }),
+        15_000,
+        'crm-submitLead'
+      )
+    : Promise.resolve(null);
+
+  const gmailUser = GMAIL_USER.value().trim();
+  const gmailPass = GMAIL_APP_PASSWORD.value().trim();
+
+  let crmSaved = false;
+  let leadId: string | null = null;
+  let contractorEmailSent = false;
+  let customerEmailSent = false;
+
+  const crmResult = await Promise.allSettled([crmTask]);
+  if (crmResult[0].status === 'fulfilled' && crmResult[0].value) {
+    crmSaved = true;
+    leadId = crmResult[0].value;
+  } else if (crmResult[0].status === 'rejected') {
+    console.error('[quote-request] CRM submitLead error:', crmResult[0].reason?.message || crmResult[0].reason);
+  }
+
+  if (gmailUser && gmailPass) {
+    const transporter = nodemailer.createTransport({
+      host: 'smtp.gmail.com',
+      port: 465,
+      secure: true,
+      auth: { user: gmailUser, pass: gmailPass },
+    });
+
+    const brandTitle = isSpringValley ? 'SPRING VALLEY ROOFING · ENVISION' : 'BLUEPRINTENVISION';
+    const contractorRecipients = isSpringValley
+      ? ['chris@springvalleyroofing.com', 'drewhufnagle@gmail.com']
+      : ['drewhufnagle@gmail.com'];
+    const telDigits = cleanPhone.replace(/\D/g, '');
+    const crmBadgeHtml = leadId
+      ? `<p style="margin:8px 0 0;color:#047857;font-size:12px">Saved to Command OS Leads (${escapeHtml(leadId)}).</p>`
+      : (isSpringValley ? `<p style="margin:8px 0 0;color:#B45309;font-size:12px">Note: CRM sync did not return a lead ID; check Command OS Leads.</p>` : '');
+
+    const contractorHtml = `<!DOCTYPE html><html><head><meta charset="UTF-8"></head>
+<body style="margin:0;padding:0;background:#f1f5f9;font-family:Arial,sans-serif">
+<div style="max-width:620px;margin:24px auto">
+  <div style="background:#0F172A;padding:22px 26px;border-radius:12px 12px 0 0">
+    <div style="color:#60A5FA;font-size:15px;font-weight:bold;letter-spacing:1.5px">${brandTitle}</div>
+    <div style="color:#94A3B8;font-size:13px;margin-top:4px">New Roof Visualizer Quote Request</div>
+  </div>
+  <div style="background:#ffffff;padding:26px;border-left:1px solid #E2E8F0;border-right:1px solid #E2E8F0">
+    <div style="background:#FFF7ED;border:1px solid #FED7AA;border-radius:8px;padding:14px;margin-bottom:20px">
+      <strong style="color:#C2410C">New Quote Request from Envision Visualizer</strong>
+      <p style="margin:6px 0 0;color:#9A3412;font-size:14px">A homeowner visualized a roof design and requested a free estimate.</p>
+      ${crmBadgeHtml}
+    </div>
+    <h3 style="color:#1E293B;margin:0 0 10px;font-size:13px;text-transform:uppercase;letter-spacing:1px">Homeowner Contact</h3>
+    <table style="width:100%;border-collapse:collapse;margin-bottom:20px;font-size:14px">
+      <tr><td style="padding:6px 0;color:#64748B;width:140px">Name</td><td><strong>${escapeHtml(cleanName)}</strong></td></tr>
+      <tr><td style="padding:6px 0;color:#64748B">Phone</td><td><a href="tel:${escapeHtml(telDigits)}" style="color:#2563EB;font-weight:bold">${escapeHtml(cleanPhone)}</a></td></tr>
+      <tr><td style="padding:6px 0;color:#64748B">Email</td><td><a href="mailto:${escapeHtml(cleanEmail)}" style="color:#2563EB">${escapeHtml(cleanEmail)}</a></td></tr>
+      <tr><td style="padding:6px 0;color:#64748B">Address</td><td>${escapeHtml(cleanAddress)}, ${escapeHtml(cleanZip)}</td></tr>
+      ${contactTime ? `<tr><td style="padding:6px 0;color:#64748B">Best Time</td><td>${escapeHtml(contactTime)}</td></tr>` : ''}
+      ${projectTimeline ? `<tr><td style="padding:6px 0;color:#64748B">Timeline</td><td>${escapeHtml(projectTimeline)}</td></tr>` : ''}
+      ${referralSource ? `<tr><td style="padding:6px 0;color:#64748B">Found Us Via</td><td>${escapeHtml(referralSource)}</td></tr>` : ''}
+    </table>
+    ${notes && String(notes).trim() ? `<div style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:6px;padding:12px;margin-bottom:20px;font-size:14px;color:#334155">&ldquo;${escapeHtml(notes)}&rdquo;</div>` : ''}
+    <h3 style="color:#1E293B;margin:0 0 10px;font-size:13px;text-transform:uppercase;letter-spacing:1px">Selected Roof Design</h3>
+    <div style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:8px;padding:14px;margin-bottom:20px;font-size:14px">
+      <table style="width:100%;border-collapse:collapse">${designRowsHtml}</table>
+    </div>
+    ${attachment ? `<div style="margin-bottom:20px"><h3 style="color:#1E293B;margin:0 0 10px;font-size:13px;text-transform:uppercase;letter-spacing:1px">Attached Visualization</h3><img src="cid:roof-visualization" alt="Roof Visualization" style="width:100%;max-width:560px;border-radius:8px;border:1px solid #E2E8F0" /></div>` : ''}
+    <div style="display:flex;gap:10px;flex-wrap:wrap">
+      <a href="tel:${escapeHtml(telDigits)}" style="display:inline-block;background:#B8242A;color:#ffffff;padding:11px 20px;border-radius:8px;text-decoration:none;font-weight:bold;font-size:14px;margin-right:8px">Call ${escapeHtml(cleanName)}</a>
+      <a href="mailto:${escapeHtml(cleanEmail)}?subject=${encodeURIComponent(`Your Spring Valley Roofing Quote Request`)}" style="display:inline-block;background:#2563EB;color:#ffffff;padding:11px 20px;border-radius:8px;text-decoration:none;font-weight:bold;font-size:14px">Email ${escapeHtml(cleanName)}</a>
+    </div>
+  </div>
+  <div style="background:#0F172A;padding:14px 26px;border-radius:0 0 12px 12px;text-align:center;color:#64748B;font-size:11px">
+    <p style="margin:0">Submitted ${escapeHtml(timestamp)} &middot; ${isSpringValley ? 'Spring Valley Envision' : 'BlueprintEnvision'}</p>
+  </div>
+</div>
+</body></html>`;
+
+    const customerHtml = `<!DOCTYPE html><html><head><meta charset="UTF-8"></head>
+<body style="margin:0;padding:0;background:#f1f5f9;font-family:Arial,sans-serif">
+<div style="max-width:600px;margin:24px auto">
+  <div style="background:#0F172A;padding:22px 26px;border-radius:12px 12px 0 0">
+    <div style="color:#60A5FA;font-size:15px;font-weight:bold;letter-spacing:1.5px">${isSpringValley ? 'SPRING VALLEY ROOFING' : 'BLUEPRINTENVISION'}</div>
+    <div style="color:#94A3B8;font-size:13px;margin-top:4px">${isSpringValley ? 'CertainTeed SELECT ShingleMaster · Pottstown, PA' : 'Roof & Exterior Visualization'}</div>
+  </div>
+  <div style="background:#ffffff;padding:26px;border-left:1px solid #E2E8F0;border-right:1px solid #E2E8F0">
+    <h2 style="color:#0F172A;margin:0 0 12px;font-size:20px">Hi ${escapeHtml(cleanName)}, we received your quote request!</h2>
+    <p style="color:#475569;line-height:1.6;font-size:14px;margin:0 0 18px">
+      Thank you for designing your roof with ${isSpringValley ? 'Spring Valley Roofing' : 'BlueprintEnvision'}. Our team has your property details for <strong>${escapeHtml(cleanAddress)}, ${escapeHtml(cleanZip)}</strong> and will reach out within <strong>24 business hours</strong> to schedule your free inspection and written estimate.
+    </p>
+    <div style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:8px;padding:14px;margin-bottom:20px;font-size:14px">
+      <div style="color:#1E293B;font-weight:bold;font-size:12px;text-transform:uppercase;letter-spacing:1px;margin-bottom:8px">Your Selected Design</div>
+      <table style="width:100%;border-collapse:collapse">${designRowsHtml}</table>
+    </div>
+    ${attachment ? `<div style="margin-bottom:20px"><div style="color:#1E293B;font-weight:bold;font-size:12px;text-transform:uppercase;letter-spacing:1px;margin-bottom:8px">Your Roof Visualization</div><img src="cid:roof-visualization" alt="Your Roof Visualization" style="width:100%;max-width:548px;border-radius:8px;border:1px solid #E2E8F0" /><p style="color:#64748B;font-size:12px;margin:6px 0 0">A copy of your visualization is also attached to this email.</p></div>` : ''}
+    <p style="color:#475569;font-size:13px;line-height:1.6;margin:0">
+      Need to reach us sooner? Call <a href="tel:6109485207" style="color:#2563EB;font-weight:bold">(610) 948-5207</a> or reply directly to <a href="mailto:chris@springvalleyroofing.com" style="color:#2563EB">chris@springvalleyroofing.com</a>.
+    </p>
+  </div>
+  <div style="background:#0F172A;padding:14px 26px;border-radius:0 0 12px 12px;text-align:center;color:#64748B;font-size:11px">
+    <p style="margin:0">${isSpringValley ? 'Spring Valley Roofing · 1714 Gilbertsville Rd, Pottstown, PA 19464' : 'BlueprintEnvision'}</p>
+  </div>
+</div>
+</body></html>`;
+
+    const [contractorEmailRes, customerEmailRes] = await Promise.allSettled([
+      withTimeout(
+        transporter.sendMail({
+          from: isSpringValley ? `"Spring Valley Envision" <${gmailUser}>` : `"BlueprintEnvision" <${gmailUser}>`,
+          to: contractorRecipients,
+          replyTo: cleanEmail,
+          subject: `New Roof Visualizer Quote Request — ${cleanName} (${productSummary})`.slice(0, 200),
+          html: contractorHtml,
+          attachments,
+        }),
+        15_000,
+        'contractor-email'
+      ),
+      withTimeout(
+        transporter.sendMail({
+          from: isSpringValley ? `"Spring Valley Roofing" <${gmailUser}>` : `"BlueprintEnvision" <${gmailUser}>`,
+          to: [cleanEmail],
+          replyTo: isSpringValley ? 'chris@springvalleyroofing.com' : gmailUser,
+          subject: isSpringValley
+            ? `Your Spring Valley Roofing Quote Request & Visualization — ${cleanName}`.slice(0, 200)
+            : `Your BlueprintEnvision Quote Request — ${cleanName}`.slice(0, 200),
+          html: customerHtml,
+          attachments,
+        }),
+        15_000,
+        'customer-email'
+      ),
+    ]);
+
+    if (contractorEmailRes.status === 'fulfilled') {
+      contractorEmailSent = true;
+    } else {
+      console.error('[quote-request] Contractor email error:', contractorEmailRes.reason?.message || contractorEmailRes.reason);
+    }
+
+    if (customerEmailRes.status === 'fulfilled') {
+      customerEmailSent = true;
+    } else {
+      console.error('[quote-request] Customer email error:', customerEmailRes.reason?.message || customerEmailRes.reason);
+    }
+  } else {
+    console.warn('[quote-request] GMAIL_USER / GMAIL_APP_PASSWORD secrets unavailable; skipping email delivery.');
+  }
+
+  console.log('[quote-request] Delivery summary:', JSON.stringify({
+    name: cleanName,
+    email: cleanEmail,
+    isSpringValley,
+    crmSaved,
+    leadId,
+    contractorEmailSent,
+    customerEmailSent,
+    hasAttachment: !!attachment,
+  }));
+
+  if (!crmSaved && !contractorEmailSent && !customerEmailSent) {
+    return res.status(500).json({
+      error: 'Unable to submit your request right now. Please call (610) 948-5207.',
+    });
+  }
+
+  return res.json({
+    success: true,
+    crmSaved,
+    leadId,
+    contractorEmailSent,
+    customerEmailSent,
+  });
 });
 
 // ── Stripe endpoints ────────────────────────────────────────────────────────
@@ -642,6 +926,7 @@ export const api = onRequest(
     memory: '1GiB',
     timeoutSeconds: 300,   // AI image generation can take up to 2 min
     maxInstances: 10,
+    secrets: [GMAIL_USER, GMAIL_APP_PASSWORD],
   },
   app
 );

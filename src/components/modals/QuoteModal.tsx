@@ -14,6 +14,34 @@ interface QuoteModalProps {
   onShowPrivacy?: () => void;
 }
 
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+async function prepareVisualizationPayload(dataUrl: string | null): Promise<string | null> {
+  if (!dataUrl) return null;
+  if (dataUrl.length <= 2_500_000) return dataUrl;
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Image load failed'));
+      el.src = dataUrl;
+    });
+    const maxDim = 1600;
+    const scale = Math.min(1, maxDim / Math.max(img.width || maxDim, img.height || maxDim));
+    const width = Math.max(1, Math.round((img.width || maxDim) * scale));
+    const height = Math.max(1, Math.round((img.height || maxDim) * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.drawImage(img, 0, 0, width, height);
+    return canvas.toDataURL('image/jpeg', 0.85);
+  } catch {
+    return null;
+  }
+}
+
 const QuoteModal: React.FC<QuoteModalProps> = ({ isOpen, onClose, leadCaptureEnabled = false, visualizationImage = null, roofZones = [], onShowToS, onShowPrivacy }) => {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
@@ -46,8 +74,17 @@ const QuoteModal: React.FC<QuoteModalProps> = ({ isOpen, onClose, leadCaptureEna
   };
 
   const handleSubmit = async () => {
-    if (!form.name || !form.email || !form.phone || !form.address || !form.zipCode) {
+    const trimmedEmail = form.email.trim();
+    if (!form.name.trim() || !trimmedEmail || !form.phone.trim() || !form.address.trim() || !form.zipCode.trim()) {
       setApiError('Please fill in all required fields.');
+      return;
+    }
+    if (!EMAIL_REGEX.test(trimmedEmail)) {
+      setApiError('Please enter a valid email address.');
+      return;
+    }
+    if (form.phone.replace(/\D/g, '').length < 10) {
+      setApiError('Please enter a valid 10-digit phone number.');
       return;
     }
     if (!consentChecked) {
@@ -57,13 +94,27 @@ const QuoteModal: React.FC<QuoteModalProps> = ({ isOpen, onClose, leadCaptureEna
     setIsSubmitting(true);
     setApiError(null);
     try {
-      // Simulate network request since backend is removed for static hosting
-      await new Promise(resolve => setTimeout(resolve, 1500));
-      
-      console.log('Lead Captured (Demo Mode):', {
-        ...form,
-        designSpec: buildDesignSpec(),
+      const preparedImage = await prepareVisualizationPayload(visualizationImage);
+      const res = await fetch(`${API_BASE}/api/quote-request`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...form,
+          name: form.name.trim(),
+          email: trimmedEmail,
+          phone: form.phone.trim(),
+          address: form.address.trim(),
+          zipCode: form.zipCode.trim(),
+          tenant: 'spring_valley_roofing',
+          designSpec: buildDesignSpec(),
+          visualizationImage: preparedImage,
+        }),
       });
+
+      const data = await res.json().catch(() => ({} as { success?: boolean; error?: string }));
+      if (!res.ok || !data?.success) {
+        throw new Error(data?.error || 'Could not send quote request. Please try again or call (610) 948-5207.');
+      }
 
       setIsSuccess(true);
 
@@ -71,13 +122,13 @@ const QuoteModal: React.FC<QuoteModalProps> = ({ isOpen, onClose, leadCaptureEna
       if (visualizationImage) {
         const a = document.createElement('a');
         a.href = visualizationImage;
-        a.download = `Spring Valley Roofing-${form.name.replace(/\s+/g, '-')}.png`;
+        a.download = `Spring-Valley-Roofing-${form.name.trim().replace(/\s+/g, '-')}.png`;
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);
       }
     } catch (err: any) {
-      setApiError(err.message || 'Something went wrong.');
+      setApiError(err.message || 'Could not send quote request. Please try again or call (610) 948-5207.');
     } finally {
       setIsSubmitting(false);
     }
@@ -167,8 +218,9 @@ const QuoteModal: React.FC<QuoteModalProps> = ({ isOpen, onClose, leadCaptureEna
                     <Check className="w-10 h-10 text-[#10B981]" />
                   </motion.div>
                   <h3 className="text-xl font-bold text-[#E2E8F0] mb-3">Request Sent!</h3>
-                  <p className="text-[#94A3B8] text-sm leading-relaxed mb-2">Our team has your request and will reach out within <strong className="text-white">24 business hours</strong>.</p>
-                  <p className="text-[#64748B] text-xs">Your visualization is downloading now…</p>
+                  <p className="text-[#94A3B8] text-sm leading-relaxed mb-2">Spring Valley Roofing has your request and will reach out within <strong className="text-white">24 business hours</strong>.</p>
+                  <p className="text-[#94A3B8] text-xs leading-relaxed mb-2">We sent a confirmation email with your visualization to <span className="text-white font-medium">{form.email}</span>.</p>
+                  <p className="text-[#64748B] text-xs">Your visualization download is starting now…</p>
                 </motion.div>
               ) : (
                 <div className="px-6 py-5 space-y-5">
