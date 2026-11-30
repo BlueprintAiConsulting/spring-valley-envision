@@ -13,16 +13,9 @@ import rateLimit from 'express-rate-limit';
 import { GoogleGenAI } from '@google/genai';
 import { Resend } from 'resend';
 import Stripe from 'stripe';
-import { defineSecret } from 'firebase-functions/params';
 
-// ── Secrets (set via `firebase functions:secrets:set`) ──────────────────────
-// GEMINI_API_KEY is the only one the visualizer needs, so it is the only one
-// declared here — declaring a secret makes it mandatory at deploy time, and
-// requiring unset Resend/Stripe secrets blocked deploys entirely.
-// The Resend and Stripe routes already read process.env directly and degrade
-// on their own (email is skipped, billing returns 503), so leaving them
-// undeclared costs nothing and keeps the visualizer deployable.
-const geminiApiKey = defineSecret('GEMINI_API_KEY');
+// Image and text inference run via Vertex AI Application Default Credentials (getAI below).
+// Resend and Stripe read process.env directly and degrade gracefully when unset.
 
 // ── Express app ─────────────────────────────────────────────────────────────
 const app = express();
@@ -649,7 +642,6 @@ export const api = onRequest(
     memory: '1GiB',
     timeoutSeconds: 300,   // AI image generation can take up to 2 min
     maxInstances: 10,
-    secrets: [geminiApiKey],
   },
   app
 );
